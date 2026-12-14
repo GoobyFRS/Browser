@@ -87,3 +87,15 @@ OWASP Top 10 (2025) audit of GoobsBrowser. Static review only. The GUI was not r
 2. Finding 3 (debug gating).
 3. Findings 4 and 5.
 4. Findings 6 and 7.
+
+## Remediation status (v0.0.4)
+
+| # | Status | Notes |
+|---|--------|-------|
+| 1 | Mitigated | One bound command `goobs_command` requires a per-run random token. The token exists only in the injected script closure, which captures `window.__webview__.call` before page scripts run. Pages calling the old `navigate` or `go_back` globals no longer work. Residual: token isolation is not runtime-verified on WebView2, and pages could in theory pollute built-ins before document start only if they run earlier than the Init script, which WebView2 does not allow. |
+| 2 | Partially mitigated | Bridge calls cannot be hijacked by overwriting globals. Pages can still remove or cover the page-rendered toolbar. Full fix needs native chrome outside the page and is future work. |
+| 3 | Fixed | DevTools only when `GOOBS_DEBUG=1`. |
+| 4 | Partially fixed | URL length cap and ASCII-only hosts (punycode required). Plain http logs a warning. Localhost and private hosts remain navigable by design. |
+| 5 | Fixed | `slog` events for rejected commands and navigations (scheme and host only) plus a 150 ms rate limit. |
+| 6 | Fixed | CI runs gofmt, `go mod verify`, vet, test, and govulncheck. Dependabot enabled. |
+| 7 | Open | Relies on WebView2 defaults. No guard test yet. |
