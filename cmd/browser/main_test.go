@@ -79,33 +79,60 @@ func TestBuildCacheBustedURL(t *testing.T) {
 	}
 }
 
-func TestBuildToolbarScript(t *testing.T) {
-	script, err := buildToolbarScript("secret-token")
+func TestBuildReporterScript(t *testing.T) {
+	script, err := buildReporterScript("secret-token")
 	if err != nil {
-		t.Fatalf("buildToolbarScript() error = %v", err)
+		t.Fatalf("buildReporterScript() error = %v", err)
 	}
-	if strings.Contains(script, toolbarMarkupPlaceholder) || strings.Contains(script, commandTokenPlaceholder) {
-		t.Fatal("buildToolbarScript() left a placeholder in the script")
+	if strings.Contains(script, commandTokenPlaceholder) {
+		t.Fatal("buildReporterScript() left a placeholder in the script")
 	}
 	if !strings.Contains(script, `"secret-token"`) {
-		t.Fatal("buildToolbarScript() did not embed the token")
+		t.Fatal("buildReporterScript() did not embed the token")
 	}
-	if _, err := buildToolbarScript(""); err == nil {
-		t.Fatal("buildToolbarScript() accepted an empty token")
+	if _, err := buildReporterScript(""); err == nil {
+		t.Fatal("buildReporterScript() accepted an empty token")
+	}
+}
+
+func TestParsePageReport(t *testing.T) {
+	report, err := parsePageReport("{\"url\":\"https://a.test/\\u0007x\",\"loading\":true,\"pageBytes\":-5}")
+	if err != nil {
+		t.Fatalf("parsePageReport() error = %v", err)
+	}
+	if report.URL != "https://a.test/x" || !report.Loading || report.PageBytes != 0 {
+		t.Fatalf("parsePageReport() = %+v", report)
+	}
+	if _, err := parsePageReport("not json"); err == nil {
+		t.Fatal("parsePageReport() accepted invalid JSON")
+	}
+	if _, err := parsePageReport(strings.Repeat("a", maxReportBytes+1)); err == nil {
+		t.Fatal("parsePageReport() accepted an oversized report")
+	}
+}
+
+func TestPageSizeLabelAndTitle(t *testing.T) {
+	if got := pageSizeLabel(1572864); got != "Page Size: 1.50 MB" {
+		t.Fatalf("pageSizeLabel() = %q", got)
+	}
+	if got := pageSizeLabel(0); got != "Page Size: n/a" {
+		t.Fatalf("pageSizeLabel(0) = %q", got)
+	}
+	if got := windowTitle("https://example.com/path"); got != "example.com - Goobs Browser" {
+		t.Fatalf("windowTitle() = %q", got)
+	}
+	if got := windowTitle("about:blank"); got != "Goobs Browser" {
+		t.Fatalf("windowTitle(about:blank) = %q", got)
 	}
 }
 
 type fakeNavigator struct {
 	navigated []string
-	actions   []string
 }
 
 func (navigator *fakeNavigator) Navigate(target string) {
 	navigator.navigated = append(navigator.navigated, target)
 }
-func (navigator *fakeNavigator) GoBack()    { navigator.actions = append(navigator.actions, "back") }
-func (navigator *fakeNavigator) GoForward() { navigator.actions = append(navigator.actions, "forward") }
-func (navigator *fakeNavigator) Reload()    { navigator.actions = append(navigator.actions, "reload") }
 func (navigator *fakeNavigator) Dispatch(callback func()) {
 	callback()
 }
@@ -137,24 +164,26 @@ func TestCommandHandlerActions(t *testing.T) {
 	navigator := &fakeNavigator{}
 	clock := time.Unix(0, 0)
 	handler := newTestHandler(navigator, &clock)
+	var reports []pageReport
+	handler.onReport = func(report pageReport) { reports = append(reports, report) }
 
 	got, err := handler.handle("good-token", "navigate", "example.com")
 	if err != nil || got != "https://example.com" {
 		t.Fatalf("navigate = %q, %v", got, err)
 	}
-	for _, action := range []string{"back", "forward", "refresh"} {
-		if _, err := handler.handle("good-token", action, ""); err != nil {
-			t.Fatalf("%s error = %v", action, err)
-		}
+	if _, err := handler.handle("good-token", "report", `{"url":"https://example.com/","loading":false,"pageBytes":10}`); err != nil {
+		t.Fatalf("report error = %v", err)
 	}
-	if _, err := handler.handle("good-token", "format_disk", ""); err == nil {
-		t.Fatal("handle() accepted an unknown action")
+	if len(reports) != 1 || reports[0].PageBytes != 10 {
+		t.Fatalf("reports = %+v", reports)
+	}
+	for _, action := range []string{"back", "forward", "refresh", "cache_refresh", "format_disk"} {
+		if _, err := handler.handle("good-token", action, ""); err == nil {
+			t.Fatalf("handle() accepted page action %q", action)
+		}
 	}
 	if _, err := handler.handle("good-token", "navigate", "javascript://x"); err == nil {
 		t.Fatal("handle() accepted a javascript URL")
-	}
-	if strings.Join(navigator.actions, ",") != "back,forward,reload" {
-		t.Fatalf("actions = %v", navigator.actions)
 	}
 }
 
@@ -164,10 +193,28 @@ func TestCommandHandlerRateLimit(t *testing.T) {
 	handler := newCommandHandler(navigator, "good-token", slog.New(slog.NewTextHandler(io.Discard, nil)))
 	handler.now = func() time.Time { return frozen }
 
-	if _, err := handler.handle("good-token", "refresh", ""); err != nil {
+	if _, err := handler.handle("good-token", "navigate", "example.com"); err != nil {
 		t.Fatalf("first command error = %v", err)
 	}
-	if _, err := handler.handle("good-token", "refresh", ""); err == nil {
+	if _, err := handler.handle("good-token", "navigate", "example.com"); err == nil {
 		t.Fatal("second immediate command was not rate limited")
+	}
+}
+
+func TestCommandHandlerDropsStaleReports(t *testing.T) {
+	handler := newCommandHandler(&fakeNavigator{}, "good-token", slog.New(slog.NewTextHandler(io.Discard, nil)))
+	var urls []string
+	handler.onReport = func(report pageReport) { urls = append(urls, report.URL) }
+
+	for _, body := range []string{
+		`{"url":"https://b.test/","time":20}`,
+		`{"url":"https://a.test/","time":10}`,
+	} {
+		if _, err := handler.handle("good-token", "report", body); err != nil {
+			t.Fatalf("report error = %v", err)
+		}
+	}
+	if len(urls) != 1 || urls[0] != "https://b.test/" {
+		t.Fatalf("urls = %v, want only the newest report", urls)
 	}
 }

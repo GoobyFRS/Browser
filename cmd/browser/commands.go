@@ -11,24 +11,25 @@ import (
 
 const minCommandInterval = 150 * time.Millisecond
 
-// pageNavigator is the subset of the webview used to drive navigation.
+// pageNavigator is the subset of the webview used to load pages.
 type pageNavigator interface {
 	Navigate(url string)
-	GoBack()
-	GoForward()
-	Reload()
 	Dispatch(callback func())
 }
 
-// commandHandler executes toolbar commands. Every call must carry the
-// per-run token, which page scripts cannot read, and calls are rate limited.
+// commandHandler executes page commands. Every call must carry the per-run
+// token, which page scripts cannot read, and page navigation is rate limited.
 type commandHandler struct {
 	navigator   pageNavigator
 	token       string
 	logger      *slog.Logger
+	onReport    func(report pageReport)
 	now         func() time.Time
 	mutex       sync.Mutex
 	lastCommand time.Time
+
+	reportMutex    sync.Mutex
+	lastReportTime float64
 }
 
 func newCommandHandler(navigator pageNavigator, token string, logger *slog.Logger) *commandHandler {
@@ -40,36 +41,51 @@ func newCommandHandler(navigator pageNavigator, token string, logger *slog.Logge
 	}
 }
 
-// handle runs one toolbar action and returns the resulting URL, if any.
+// handle runs one page action ("navigate" or "report") and returns the
+// resulting URL, if any.
 func (handler *commandHandler) handle(token, action, argument string) (string, error) {
 	if subtle.ConstantTimeCompare([]byte(token), []byte(handler.token)) != 1 {
 		handler.logger.Warn("command rejected", "reason", "invalid token", "action", action)
 		return "", errors.New("command not permitted")
 	}
-	if !handler.allowCommand() {
-		handler.logger.Warn("command rejected", "reason", "rate limited", "action", action)
-		return "", errors.New("too many requests")
-	}
 
 	switch action {
 	case "navigate":
+		if !handler.allowCommand() {
+			handler.logger.Warn("command rejected", "reason", "rate limited", "action", action)
+			return "", errors.New("too many requests")
+		}
 		return handler.navigateTo(argument, false)
-	case "cache_refresh":
-		return handler.navigateTo(argument, true)
-	case "back":
-		handler.navigator.Dispatch(handler.navigator.GoBack)
-	case "forward":
-		handler.navigator.Dispatch(handler.navigator.GoForward)
-	case "refresh":
-		handler.navigator.Dispatch(handler.navigator.Reload)
+	case "report":
+		return "", handler.acceptReport(argument)
 	default:
 		handler.logger.Warn("command rejected", "reason", "unknown action", "action", action)
 		return "", errors.New("unknown action")
 	}
-
-	return "", nil
 }
 
+func (handler *commandHandler) acceptReport(raw string) error {
+	report, err := parsePageReport(raw)
+	if err != nil {
+		handler.logger.Warn("report rejected")
+		return err
+	}
+	handler.reportMutex.Lock()
+	defer handler.reportMutex.Unlock()
+	// Bindings run on separate goroutines, so a late older report is dropped.
+	if report.Time < handler.lastReportTime {
+		return nil
+	}
+	handler.lastReportTime = report.Time
+	if handler.onReport != nil {
+		handler.onReport(report)
+	}
+
+	return nil
+}
+
+// navigateTo validates the address and loads it. Native toolbar actions call
+// it directly; page-originated navigation goes through handle.
 func (handler *commandHandler) navigateTo(rawURL string, bustCache bool) (string, error) {
 	targetURL, err := handler.resolveTarget(rawURL, bustCache)
 	if err != nil {

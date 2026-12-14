@@ -116,3 +116,19 @@ Known limits of the v0.0.5 changes:
 - A single-label name such as `devbox` defaults to http. A DNS search suffix could resolve it to a public host. This is an accepted tradeoff for local development.
 - Browser-only IP shorthand such as `127.1` is not recognized as local and defaults to https.
 - Toolbar restoration is rate-limited to 100 repairs per second so a hostile page cannot force a loop.
+
+## Remediation status (v0.0.6)
+
+The toolbar is now a native Win32 window outside the page (Windows only). Finding 2 is resolved: pages cannot draw over, hide, or script it.
+
+| # | Status | Notes |
+|---|--------|-------|
+| 1 | Reduced | The page-visible bridge accepts only `navigate` (popup containment, rate limited) and `report`. Back, forward, refresh, and cache bust are native and not reachable from a page. |
+| 2 | Resolved | The address box shows `location.href` sent by the token-gated reporter. The window title uses the real host. |
+
+Known limits of the v0.0.6 changes:
+
+- The command token is captured with `postMessage`, `JSON.stringify`, and related functions at document start. This holds only if `chrome.webview` exists then. It has not been verified on a live run because Defender blocked the test build.
+- Reports are ordered by a page timestamp, and stale ones are dropped. A page can only affect its own display this way.
+- The address box shows the real URL again when it loses focus after a redirect. While the user is typing, the box may show their text.
+- Non-Windows builds exit with an error. TLS, iframe popups, and downloads still use WebView2 defaults.
