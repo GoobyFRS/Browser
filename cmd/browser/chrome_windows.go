@@ -18,6 +18,14 @@ const (
 	idURL
 )
 
+// Menu command identifiers, kept apart from the control identifiers.
+const (
+	idMenuExit = 101 + iota
+	idMenuUpdates
+	idMenuIssue
+	idMenuWiki
+)
+
 const (
 	toolbarHeight  = 52
 	buttonWidth    = 38
@@ -42,6 +50,7 @@ type chromeActions struct {
 	reload    func()
 	cacheBust func()
 	navigate  func(rawURL string)
+	openURL   func(rawURL string)
 }
 
 // chrome is the native top-level window with its toolbar controls.
@@ -131,6 +140,7 @@ func newChrome(actions chromeActions) (*chrome, error) {
 	darkMode := int32(1)
 	procDwmSetWindowAttrib.Call(window, dwmaDarkMode, uintptr(unsafe.Pointer(&darkMode)), unsafe.Sizeof(darkMode))
 
+	chromeState.createMenu()
 	chromeState.createControls()
 	if chromeState.content == 0 || chromeState.urlBox == 0 {
 		return nil, errors.New("create controls failed")
@@ -239,6 +249,10 @@ func (c *chrome) applyReport(report pageReport) {
 func (c *chrome) handleCommand(wparam, lparam uintptr) {
 	identifier := int(wparam & 0xFFFF)
 	notification := wparam >> 16
+	if lparam == 0 && notification == 0 {
+		c.handleMenu(identifier)
+		return
+	}
 	if identifier == idURL && notification == enKillFocus && c.urlStale {
 		c.urlStale = false
 		setWindowText(c.urlBox, c.currentURL)
@@ -439,4 +453,37 @@ func (c *chrome) handleEditKey(key uintptr) bool {
 	}
 
 	return true
+}
+
+// createMenu attaches the File and Help menu bar to the main window.
+func (c *chrome) createMenu() {
+	bar, _, _ := procCreateMenu.Call()
+	fileMenu, _, _ := procCreatePopupMenu.Call()
+	helpMenu, _, _ := procCreatePopupMenu.Call()
+
+	appendMenuItem(fileMenu, idMenuExit, "Exit")
+	appendMenuItem(helpMenu, idMenuUpdates, "Check for Updates")
+	appendMenuItem(helpMenu, idMenuIssue, "Report an Issue")
+	appendMenuItem(helpMenu, idMenuWiki, "Open Wiki")
+	procAppendMenu.Call(bar, mfPopup, fileMenu, uintptr(unsafe.Pointer(utf16Pointer("File"))))
+	procAppendMenu.Call(bar, mfPopup, helpMenu, uintptr(unsafe.Pointer(utf16Pointer("Help"))))
+	procSetMenu.Call(c.window, bar)
+}
+
+func appendMenuItem(menu uintptr, identifier uintptr, label string) {
+	procAppendMenu.Call(menu, 0, identifier, uintptr(unsafe.Pointer(utf16Pointer(label))))
+}
+
+// handleMenu runs a menu command; unknown identifiers are ignored.
+func (c *chrome) handleMenu(identifier int) {
+	switch identifier {
+	case idMenuExit:
+		procPostMessage.Call(c.window, wmClose, 0, 0)
+	case idMenuUpdates:
+		c.actions.openURL(releasesURL)
+	case idMenuIssue:
+		c.actions.openURL(issuesURL)
+	case idMenuWiki:
+		c.actions.openURL(wikiURL)
+	}
 }

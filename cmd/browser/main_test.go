@@ -218,3 +218,11 @@ func TestCommandHandlerDropsStaleReports(t *testing.T) {
 		t.Fatalf("urls = %v, want only the newest report", urls)
 	}
 }
+
+func TestHelpURLsAreValid(t *testing.T) {
+	for _, address := range []string{releasesURL, issuesURL, wikiURL} {
+		if got, err := normalizeURL(address); err != nil || got != address {
+			t.Fatalf("normalizeURL(%q) = %q, %v", address, got, err)
+		}
+	}
+}
