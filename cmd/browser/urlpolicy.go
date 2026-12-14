@@ -21,8 +21,8 @@ func parseNavigationURL(rawURL string) (*url.URL, error) {
 	if len(trimmedURL) > maxURLLength {
 		return nil, errors.New("URL is too long")
 	}
-	if !strings.Contains(trimmedURL, "://") {
-		trimmedURL = "https://" + trimmedURL
+	if !hasExplicitScheme(trimmedURL) {
+		trimmedURL = defaultScheme(trimmedURL) + "://" + trimmedURL
 	}
 
 	parsedURL, err := url.Parse(trimmedURL)
@@ -65,6 +65,25 @@ func buildCacheBustedURL(rawURL string, now time.Time) (string, error) {
 	parsedURL.RawQuery = query.Encode()
 
 	return parsedURL.String(), nil
+}
+
+// hasExplicitScheme reports whether input starts with a scheme followed by
+// "://". A later "://" inside a query string does not count.
+func hasExplicitScheme(input string) bool {
+	schemeEnd := strings.Index(input, "://")
+	if schemeEnd <= 0 {
+		return false
+	}
+	for index := 0; index < schemeEnd; index++ {
+		character := input[index]
+		isLetter := (character >= 'a' && character <= 'z') || (character >= 'A' && character <= 'Z')
+		isOther := (character >= '0' && character <= '9') || character == '+' || character == '-' || character == '.'
+		if !isLetter && (!isOther || index == 0) {
+			return false
+		}
+	}
+
+	return true
 }
 
 func isASCII(text string) bool {

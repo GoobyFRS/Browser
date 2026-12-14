@@ -27,6 +27,19 @@ func TestNormalizeURL(t *testing.T) {
 		{name: "rejects javascript scheme", input: "javascript://example.com/%0Aalert(1)", wantErr: true},
 		{name: "rejects non-ASCII host", input: "https://exаmple.com", wantErr: true},
 		{name: "rejects overlong URL", input: "https://example.com/" + strings.Repeat("a", maxURLLength), wantErr: true},
+		{name: "localhost defaults to http", input: "localhost:3000", want: "http://localhost:3000"},
+		{name: "loopback defaults to http", input: "127.0.0.1:8080/app", want: "http://127.0.0.1:8080/app"},
+		{name: "IPv6 loopback defaults to http", input: "[::1]:8080", want: "http://[::1]:8080"},
+		{name: "tailscale address defaults to http", input: "100.100.100.100:8000", want: "http://100.100.100.100:8000"},
+		{name: "private address defaults to http", input: "192.168.1.10", want: "http://192.168.1.10"},
+		{name: "single-label host defaults to http", input: "devbox:3000", want: "http://devbox:3000"},
+		{name: "local explicit https preserved", input: "https://localhost:8443", want: "https://localhost:8443"},
+		{name: "public IP defaults to https", input: "8.8.8.8", want: "https://8.8.8.8"},
+		{name: "tailnet name defaults to https", input: "box.tail1234.ts.net", want: "https://box.tail1234.ts.net"},
+		{name: "mailto still rejected", input: "mailto:user@localhost", wantErr: true},
+		{name: "scheme-like text in query ignored", input: "localhost:3000/?next=https://example.com", want: "http://localhost:3000/?next=https://example.com"},
+		{name: "userinfo trick on local host rejected", input: "localhost@evil.com", wantErr: true},
+		{name: "lookalike of loopback is public", input: "127.0.0.1.evil.com", want: "https://127.0.0.1.evil.com"},
 	}
 
 	for _, test := range tests {

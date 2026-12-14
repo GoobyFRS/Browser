@@ -92,7 +92,7 @@ func (handler *commandHandler) logNavigation(targetURL string) {
 	if err != nil {
 		return
 	}
-	if parsedURL.Scheme == "http" {
+	if parsedURL.Scheme == "http" && !isLocalHost(parsedURL.Hostname()) {
 		handler.logger.Warn("navigating over insecure http", "host", parsedURL.Host)
 		return
 	}

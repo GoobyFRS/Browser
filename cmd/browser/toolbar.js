@@ -17,6 +17,49 @@
   const sendCommand = (action, argument) =>
     bridgeCall("goobs_command", commandToken, action, argument || "");
 
+  // Popups would open an uncontrolled window without the toolbar, so new-window
+  // requests load in this window through the validated navigate command.
+  const openInThisWindow = (target, retry = true) => {
+    let absoluteTarget;
+    try {
+      absoluteTarget = new URL(String(target), document.baseURI).href;
+    } catch (error) {
+      return;
+    }
+    sendCommand("navigate", absoluteTarget).catch(() => {
+      // A rate-limited command is retried once so a quick click is not lost.
+      if (retry) {
+        setTimeout(() => openInThisWindow(target, false), 250);
+      }
+    });
+  };
+  try {
+    Object.defineProperty(window, "open", {
+      value: (target) => {
+        if (target) {
+          openInThisWindow(target);
+        }
+        return null;
+      },
+      writable: false,
+      configurable: false,
+    });
+  } catch (error) {
+    // A non-configurable window.open cannot be replaced; the click handler below still applies.
+  }
+  document.addEventListener("click", (event) => {
+    if (event.button !== 0) {
+      return;
+    }
+    const link = event.composedPath().find((node) =>
+      node instanceof Element && node.hasAttribute("target") && node.hasAttribute("href"));
+    if (!link || (link.getAttribute("target") || "").toLowerCase() !== "_blank") {
+      return;
+    }
+    event.preventDefault();
+    openInThisWindow(link.getAttribute("href"));
+  }, true);
+
   const installToolbar = () => {
     if (document.getElementById("goobs-browser-toolbar")) {
       return;
@@ -24,8 +67,32 @@
 
     const host = document.createElement("div");
     host.id = "goobs-browser-toolbar";
-    host.style.cssText = "position:fixed;top:0;left:0;right:0;z-index:2147483647;";
     document.documentElement.appendChild(host);
+
+    // Inline important declarations win over page stylesheets, so a page
+    // cannot hide or move the toolbar with CSS.
+    const hostStyle = "position:fixed!important;top:0!important;left:0!important;right:0!important;" +
+      "z-index:2147483647!important;display:block!important;visibility:visible!important;" +
+      "opacity:1!important;transform:none!important;height:auto!important;max-height:none!important;" +
+      "overflow:visible!important;pointer-events:auto!important;";
+    host.setAttribute("style", hostStyle);
+    // The restore budget stops a hostile page from forcing an endless loop.
+    let restoreBudget = 100;
+    setInterval(() => { restoreBudget = 100; }, 1000);
+    const guardToolbar = new MutationObserver(() => {
+      if (restoreBudget <= 0) {
+        return;
+      }
+      restoreBudget -= 1;
+      if (host.parentNode !== document.documentElement) {
+        document.documentElement.appendChild(host);
+      }
+      if (host.getAttribute("style") !== hostStyle) {
+        host.setAttribute("style", hostStyle);
+      }
+    });
+    guardToolbar.observe(document.documentElement, { childList: true });
+    guardToolbar.observe(host, { attributes: true });
 
     const shadowRoot = host.attachShadow({ mode: "closed" });
     shadowRoot.innerHTML = toolbarMarkup;
