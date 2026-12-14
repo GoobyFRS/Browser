@@ -57,9 +57,9 @@
       }
       pageSize.textContent = "Page Size: " + (pageBytes / 1048576).toFixed(2) + " MB";
     };
-    const run = async (action, argument) => {
+    const run = async (action, argument, showLoading) => {
       status.textContent = "";
-      setLoading(true);
+      setLoading(showLoading);
       try {
         const resultURL = await sendCommand(action, argument);
         if (resultURL) {
@@ -71,23 +71,29 @@
       }
     };
 
-    shadowRoot.getElementById("back").addEventListener("click", () => run("back"));
-    shadowRoot.getElementById("forward").addEventListener("click", () => run("forward"));
-    shadowRoot.getElementById("refresh").addEventListener("click", () => run("refresh"));
+    // Back and forward can finish without a page load, so the new document
+    // shows its own loading state instead of the toolbar forcing one.
+    shadowRoot.getElementById("back").addEventListener("click", () => run("back", "", false));
+    shadowRoot.getElementById("forward").addEventListener("click", () => run("forward", "", false));
+    shadowRoot.getElementById("refresh").addEventListener("click", () => run("refresh", "", true));
     shadowRoot.getElementById("cache-refresh").addEventListener("click", () =>
-      run("cache_refresh", window.location.href));
+      run("cache_refresh", window.location.href, true));
     form.addEventListener("submit", (event) => {
       event.preventDefault();
-      run("navigate", address.value);
+      run("navigate", address.value, true);
     });
     document.addEventListener("keydown", (event) => {
       if (event.key === "F5") {
         event.preventDefault();
-        run("refresh");
+        run("refresh", "", true);
       }
     });
-    window.addEventListener("hashchange", updateAddress);
-    window.addEventListener("popstate", updateAddress);
+    const finishSameDocumentNavigation = () => {
+      setLoading(false);
+      updateAddress();
+    };
+    window.addEventListener("hashchange", finishSameDocumentNavigation);
+    window.addEventListener("popstate", finishSameDocumentNavigation);
     window.addEventListener("load", () => {
       setLoading(false);
       updateAddress();

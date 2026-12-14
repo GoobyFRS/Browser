@@ -73,7 +73,7 @@ func (handler *commandHandler) handle(token, action, argument string) (string, e
 func (handler *commandHandler) navigateTo(rawURL string, bustCache bool) (string, error) {
 	targetURL, err := handler.resolveTarget(rawURL, bustCache)
 	if err != nil {
-		handler.logger.Warn("navigation rejected", "error", err)
+		handler.logger.Warn("navigation rejected")
 		return "", err
 	}
 
