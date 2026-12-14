@@ -19,11 +19,12 @@ const (
 )
 
 const (
-	toolbarHeight  = 44
+	toolbarHeight  = 52
 	buttonWidth    = 38
 	buttonHeight   = 28
+	sizeHeight     = 14
 	goWidth        = 64
-	sizeWidth      = 130
+	columnWidth    = 112
 	statusWidth    = 170
 	margin         = 6
 	minURLWidth    = 100
@@ -56,6 +57,7 @@ type chrome struct {
 
 	font       uintptr
 	symbolFont uintptr
+	smallFont  uintptr
 	barBrush   uintptr
 	editBrush  uintptr
 	urlFrame   rect
@@ -110,6 +112,7 @@ func newChrome(actions chromeActions) (*chrome, error) {
 	chromeState.editBrush, _, _ = procCreateSolidBrush.Call(colorEdit)
 	chromeState.font = createFont(-16, "Segoe UI")
 	chromeState.symbolFont = createFont(-18, "Segoe UI Symbol")
+	chromeState.smallFont = createFont(-11, "Segoe UI")
 
 	window, _, _ := procCreateWindowEx.Call(
 		0,
@@ -142,13 +145,14 @@ func (c *chrome) createControls() {
 		c.buttons[identifier] = createControl("BUTTON", buttonLabels[identifier], bsOwnerDraw|wsTabStop, c.window, uintptr(identifier))
 	}
 	c.urlBox = createControl("EDIT", "", esAutoHScroll|wsTabStop, c.window, idURL)
-	c.size = createControl("STATIC", "", ssCenterImage, c.window, 0)
+	c.size = createControl("STATIC", "", ssCenter, c.window, 0)
 	c.status = createControl("STATIC", "", ssCenterImage|ssEndEllipsis, c.window, 0)
 	c.content = createControl("STATIC", "", wsClipSiblings|wsClipChildren, c.window, 0)
 
-	for _, control := range []uintptr{c.urlBox, c.size, c.status} {
+	for _, control := range []uintptr{c.urlBox, c.status} {
 		procSendMessage.Call(control, wmSetFont, c.font, 1)
 	}
+	procSendMessage.Call(c.size, wmSetFont, c.smallFont, 1)
 	procSendMessage.Call(c.urlBox, emSetMargins, ecLeftRightMargin, 4|4<<16)
 	procSetWindowSubclass.Call(c.urlBox, editSubclassCallback, 1, 0)
 }
@@ -167,23 +171,22 @@ func (c *chrome) layout() {
 
 	positionX := int32(margin)
 	for _, identifier := range []int{idBack, idForward, idRefresh, idCacheBust} {
-		moveWindow(c.buttons[identifier], positionX, 8, buttonWidth, buttonHeight)
+		moveWindow(c.buttons[identifier], positionX, 4, buttonWidth, buttonHeight)
 		positionX += buttonWidth + 4
 	}
 
-	urlWidth := width - positionX - goWidth - sizeWidth - statusWidth - margin*4
+	urlWidth := width - positionX - columnWidth - statusWidth - margin*3
 	if urlWidth < minURLWidth {
 		urlWidth = minURLWidth
 	}
-	c.urlFrame = rect{positionX, 8, positionX + urlWidth, 8 + buttonHeight}
-	moveWindow(c.urlBox, positionX+3, 13, urlWidth-6, 20)
+	c.urlFrame = rect{positionX, 4, positionX + urlWidth, 4 + buttonHeight}
+	moveWindow(c.urlBox, positionX+3, 9, urlWidth-6, 20)
 	positionX += urlWidth + margin
 
-	moveWindow(c.buttons[idGo], positionX, 8, goWidth, buttonHeight)
-	positionX += goWidth + margin
-	moveWindow(c.size, positionX, 8, sizeWidth, buttonHeight)
-	positionX += sizeWidth + margin
-	moveWindow(c.status, positionX, 8, statusWidth, buttonHeight)
+	moveWindow(c.buttons[idGo], positionX+(columnWidth-goWidth)/2, 4, goWidth, buttonHeight)
+	moveWindow(c.size, positionX, 4+buttonHeight+2, columnWidth, sizeHeight)
+	positionX += columnWidth + margin
+	moveWindow(c.status, positionX, 4, statusWidth, buttonHeight)
 
 	moveWindow(c.content, 0, toolbarHeight, width, height-toolbarHeight)
 	invalidate(c.window, true)
