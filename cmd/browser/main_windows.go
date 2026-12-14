@@ -47,6 +47,7 @@ func run(logger *slog.Logger) error {
 		},
 		cacheBust: func() { loadFromToolbar(toolbar.currentURL, true) },
 		navigate:  func(rawURL string) { loadFromToolbar(rawURL, false) },
+		openURL:   func(rawURL string) { loadFromToolbar(rawURL, false) },
 	})
 	if err != nil {
 		return fmt.Errorf("create toolbar: %w", err)

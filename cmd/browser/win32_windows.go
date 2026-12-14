@@ -29,6 +29,8 @@ const (
 // Window messages handled by the native chrome.
 const (
 	wmDestroy         = 0x0002
+	wmClose           = 0x0010
+	mfPopup           = 0x00000010
 	enKillFocus       = 0x0200
 	bnClicked         = 0
 	wmSize            = 0x0005
@@ -82,6 +84,11 @@ var (
 	procDrawFocusRect       = user32.NewProc("DrawFocusRect")
 	procSetFocus            = user32.NewProc("SetFocus")
 	procGetFocus            = user32.NewProc("GetFocus")
+	procCreateMenu          = user32.NewProc("CreateMenu")
+	procCreatePopupMenu     = user32.NewProc("CreatePopupMenu")
+	procAppendMenu          = user32.NewProc("AppendMenuW")
+	procSetMenu             = user32.NewProc("SetMenu")
+	procPostMessage         = user32.NewProc("PostMessageW")
 	procSendMessage         = user32.NewProc("SendMessageW")
 	procGetDlgCtrlID        = user32.NewProc("GetDlgCtrlID")
 	procGetKeyState         = user32.NewProc("GetKeyState")
