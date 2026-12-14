@@ -72,12 +72,49 @@ const toolbarMarkup = `<style>
     outline-offset: -4px;
   }
   button:disabled { opacity: .65; cursor: wait; }
+  #go {
+    min-width: 64px;
+    position: relative;
+  }
+  #go.loading {
+    color: transparent;
+  }
+  #go.loading::after {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    background: conic-gradient(
+      #ff4d4d 0 16%,
+      #ffb84d 16% 32%,
+      #fff34d 32% 48%,
+      #4dff88 48% 64%,
+      #4db8ff 64% 80%,
+      #b84dff 80% 100%
+    );
+    content: "";
+    transform: translate(-50%, -50%);
+    animation: beach-ball-spin 0.8s linear infinite;
+  }
+  @keyframes beach-ball-spin {
+    to { transform: translate(-50%, -50%) rotate(360deg); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    #go.loading::after { animation: none; }
+  }
   #status {
     max-width: 30%;
     overflow: hidden;
     color: #ff8f8f;
     white-space: nowrap;
     text-overflow: ellipsis;
+  }
+  #page-size {
+    color: #c0c0c0;
+    font-size: 12px;
+    white-space: nowrap;
   }
 </style>
 <form class="toolbar" id="navigation">
@@ -87,6 +124,7 @@ const toolbarMarkup = `<style>
   <button class="navigation-button cache-refresh" id="cache-refresh" type="button" aria-label="Refresh page and bypass cache" title="Refresh and bypass cache">&#x21bb;</button>
   <input id="url" type="text" inputmode="url" autocomplete="off" spellcheck="false" aria-label="URL">
   <button id="go" type="submit">GO</button>
+  <span id="page-size">Page Size: unavailable</span>
   <span id="status" role="status" aria-live="polite"></span>
 </form>`
 
@@ -113,25 +151,48 @@ const toolbarScript = `
     const form = shadowRoot.getElementById("navigation");
     const address = shadowRoot.getElementById("url");
     const goButton = shadowRoot.getElementById("go");
+    const pageSize = shadowRoot.getElementById("page-size");
     const status = shadowRoot.getElementById("status");
 
     const updateAddress = () => {
       address.value = window.location.href;
     };
+    const setLoading = (loading) => {
+      goButton.classList.toggle("loading", loading);
+      goButton.disabled = loading;
+      goButton.setAttribute("aria-label", loading ? "Loading page" : "Go");
+      goButton.setAttribute("aria-busy", String(loading));
+    };
+    const updatePageSize = () => {
+      const navigationEntry = performance.getEntriesByType("navigation")[0];
+      const pageBytes = navigationEntry
+        ? navigationEntry.transferSize || navigationEntry.encodedBodySize || navigationEntry.decodedBodySize || 0
+        : 0;
+      if (!pageBytes) {
+        pageSize.textContent = "Page Size: unavailable";
+        return;
+      }
+      pageSize.textContent = "Page Size: " + (pageBytes / 1048576).toFixed(2) + " MB";
+    };
 
     shadowRoot.getElementById("back").addEventListener("click", () => {
+      setLoading(true);
       window.go_back();
     });
     shadowRoot.getElementById("forward").addEventListener("click", () => {
+      setLoading(true);
       window.go_forward();
     });
     shadowRoot.getElementById("refresh").addEventListener("click", () => {
+      setLoading(true);
       window.refresh();
     });
     shadowRoot.getElementById("cache-refresh").addEventListener("click", async () => {
+      setLoading(true);
       try {
         address.value = await window.cache_refresh(window.location.href);
       } catch (error) {
+        setLoading(false);
         status.textContent = error instanceof Error ? error.message : String(error);
       }
     });
@@ -139,13 +200,12 @@ const toolbarScript = `
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
       status.textContent = "";
-      goButton.disabled = true;
+      setLoading(true);
       try {
         address.value = await window.navigate(address.value);
       } catch (error) {
+        setLoading(false);
         status.textContent = error instanceof Error ? error.message : String(error);
-      } finally {
-        goButton.disabled = false;
       }
     });
 
@@ -154,11 +214,18 @@ const toolbarScript = `
         return;
       }
       event.preventDefault();
+      setLoading(true);
       window.refresh();
     });
     window.addEventListener("hashchange", updateAddress);
     window.addEventListener("popstate", updateAddress);
+    window.addEventListener("load", () => {
+      setLoading(false);
+      updateAddress();
+      updatePageSize();
+    }, { once: true });
     updateAddress();
+    setLoading(document.readyState !== "complete");
   };
 
   if (document.readyState === "loading") {
