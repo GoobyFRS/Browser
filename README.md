@@ -1,6 +1,6 @@
 # Browser
 Goobs Golang Web Browser
 
-**Current Version:** v0.0.2
+**Current Version:** v0.0.3
 
 **Revision Date:** 2026.12.13

@@ -1,0 +1,89 @@
+# Security Review
+
+OWASP Top 10 (2025) audit of GoobsBrowser. Static review only. The GUI was not run and `govulncheck` was not available.
+
+**Scope:** `cmd/browser/main.go`, `cmd/browser/main_test.go`, `go.mod`, `go.sum`, `.github/`.
+**Date:** 2026.12.13
+**Version reviewed:** v0.0.2
+
+## Summary
+
+| # | Severity | File | Lines | Vulnerability | OWASP 2025 | Confidence |
+|---|----------|------|-------|---------------|------------|------------|
+| 1 | CRITICAL | cmd/browser/main.go | 248, 258-303 | Any page or cross-origin iframe can call the Go bridge | A01, A06 | 8/10 |
+| 2 | HIGH | cmd/browser/main.go | 131-230 | Toolbar lives in the page JS world and can be spoofed or hijacked | A06 | 8/10 |
+| 3 | HIGH | cmd/browser/main.go | 240 | `glaze.New(true)` enables DevTools in all builds | A02 | 9/10 |
+| 4 | MEDIUM | cmd/browser/main.go | 306-330 | No IDN/punycode handling, no http warning, local/private hosts allowed | A01, A04, A10 | 6/10 |
+| 5 | MEDIUM | cmd/browser/main.go | 259-303 | No security-event logging or rate limit on bridge calls | A09 | 7/10 |
+| 6 | LOW | go.mod, .github | n/a | No vulnerability scanning, CI workflow, or Dependabot | A03 | 7/10 |
+| 7 | LOW | n/a | n/a | TLS, popup and download handling rely on WebView2 defaults with no guard test | A02, A10 | 5/10 |
+
+## Findings
+
+### 1. CRITICAL: Untrusted pages can call the Go bridge
+
+- Glaze installs the bridge with `AddScriptToExecuteOnDocumentCreated`, so `window.__webview__.call()` and the bound globals exist in every page and frame.
+- The message handler has no origin or top-frame check. The only top-frame guard (`window.top !== window`) covers the toolbar UI, not the bridge.
+- Impact: any site or ad iframe can force navigation, loop back/forward, or send the user to a phishing page without a user gesture.
+- Fix options:
+  - Move the chrome out of the page (native control or separate WebView).
+  - Replace back/forward/refresh binds with native key handlers.
+  - Remove page-visible binds and navigate from a native address bar.
+
+### 2. HIGH: Toolbar can be spoofed or hijacked
+
+- The host element id `goobs-browser-toolbar` is in the page DOM. A page can remove, restyle, or cover it. `z-index` is not exclusive.
+- Handlers resolve `window.navigate`, `window.refresh`, and similar globals at call time, so a page can overwrite them.
+- The page shares the main world and can tamper with `Promise.prototype.then` and `performance.getEntriesByType`.
+- Impact: a fake toolbar can show any address. The address bar is page-rendered, so it proves nothing about the loaded site.
+- Fix: move chrome out of the page. As a stopgap, capture and freeze bridge references at init and delete the global names.
+
+### 3. HIGH: DevTools enabled in all builds
+
+- `glaze.New(true)` passes `debug=true` to `PutAreDevToolsEnabled`.
+- Fix: gate on an env var or build tag, for example `GOOBS_DEBUG=1`.
+
+### 4. MEDIUM: URL policy gaps
+
+- `normalizeURL` correctly blocks non-http(s) schemes, userinfo, and empty hosts.
+- Gaps: no punycode display for IDN homographs, no warning for plain http, and localhost/private ranges are navigable.
+- Fix: normalize with `golang.org/x/net/idna` (requires approval, new dependency) or the standard library, and show the ASCII form.
+
+### 5. MEDIUM: No logging or throttling
+
+- Bridge handlers log nothing on accept or reject, and calls are unbounded.
+- Fix: structured `log/slog` events with redacted URLs and a minimum interval between navigations.
+
+### 6. LOW: Supply chain hygiene
+
+- Dependencies are pinned (glaze v0.0.88, purego v0.11.3) and `go.sum` is committed.
+- Missing: `govulncheck`, `go mod verify`, a CI workflow, and Dependabot.
+
+### 7. LOW: Defaults not guarded
+
+- Glaze registers no certificate-error, navigation-starting, or new-window handlers, so WebView2 defaults apply. These defaults are safe.
+- Fix: document the reliance and add a test that fails if certificate errors are ever ignored.
+
+## Checked, no finding
+
+- Toolbar markup is a compile-time constant passed through `strconv.Quote`.
+- Text is set with `textContent`, and the address is set as a property.
+- The cache buster uses `url.Values`, which prevents query injection.
+- Error messages are short validation strings with no paths or stack traces.
+
+## Done well
+
+- Strict http/https allowlist.
+- Userinfo and empty hosts rejected.
+- Scheme-less input defaults to https.
+- Toolbar installs only in the top frame and uses a closed shadow root.
+- Errors wrapped with `%w`.
+- Dependencies pinned and `go.sum` committed.
+- URL helpers have unit tests.
+
+## Recommended order
+
+1. Findings 1 and 2 (privilege boundary and chrome trust).
+2. Finding 3 (debug gating).
+3. Findings 4 and 5.
+4. Findings 6 and 7.
