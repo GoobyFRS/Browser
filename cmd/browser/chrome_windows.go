@@ -55,6 +55,7 @@ type chrome struct {
 	status  uintptr
 
 	font       uintptr
+	symbolFont uintptr
 	barBrush   uintptr
 	editBrush  uintptr
 	urlFrame   rect
@@ -68,7 +69,7 @@ type chrome struct {
 // activeChrome is the single chrome instance; Win32 callbacks cannot carry Go state.
 var activeChrome *chrome
 
-var buttonLabels = map[int]string{idBack: "<", idForward: ">", idRefresh: "R", idCacheBust: "R!", idGo: "GO"}
+var buttonLabels = map[int]string{idBack: "\u2190", idForward: "\u2192", idRefresh: "\u21bb", idCacheBust: "\u21bb", idGo: "GO"}
 
 var buttonColors = map[int]uintptr{
 	idRefresh:   rgb(31, 122, 58),
@@ -108,6 +109,7 @@ func newChrome(actions chromeActions) (*chrome, error) {
 	chromeState.barBrush, _, _ = procCreateSolidBrush.Call(colorFace)
 	chromeState.editBrush, _, _ = procCreateSolidBrush.Call(colorEdit)
 	chromeState.font = createFont(-16, "Segoe UI")
+	chromeState.symbolFont = createFont(-18, "Segoe UI Symbol")
 
 	window, _, _ := procCreateWindowEx.Call(
 		0,
@@ -297,7 +299,11 @@ func (c *chrome) drawButton(item *drawItemStruct) {
 		area.left++
 		area.top++
 	}
-	oldFont, _, _ := procSelectObject.Call(item.deviceCtx, c.font)
+	buttonFont := c.font
+	if identifier != idGo {
+		buttonFont = c.symbolFont
+	}
+	oldFont, _, _ := procSelectObject.Call(item.deviceCtx, buttonFont)
 	procSetBkMode.Call(item.deviceCtx, transparentMode)
 	procSetTextColor.Call(item.deviceCtx, colorText)
 	label := utf16Pointer(buttonLabels[identifier])
