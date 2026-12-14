@@ -99,3 +99,36 @@ OWASP Top 10 (2025) audit of GoobsBrowser. Static review only. The GUI was not r
 | 5 | Fixed | `slog` events for rejected commands and navigations (scheme and host only) plus a 150 ms rate limit. |
 | 6 | Fixed | CI runs gofmt, `go mod verify`, vet, test, and govulncheck. Dependabot enabled. |
 | 7 | Open | Relies on WebView2 defaults. No guard test yet. |
+
+## Remediation status (v0.0.5)
+
+Findings 2, 4, and 7 were revisited. Glaze v0.0.88 on Windows exposes no navigation, certificate, new-window, or download hooks (`OnNavigation`, `OnNewWindow`, and `OnScriptDialog` are macOS and Linux only), and it does not expose the WebView2 COM objects. Controls that need those hooks cannot be built on Glaze alone.
+
+| # | Status | Notes |
+|---|--------|-------|
+| 2 | Partially mitigated | The toolbar host uses inline `!important` styles and a `MutationObserver` that re-attaches and restores it if a page removes or hides it. A page can still draw its own bar over the toolbar, so the address bar is not a trust anchor. A real fix needs native chrome outside the page: a native Win32 toolbar through purego, a second WebView in its own window, or an upstream or forked Glaze that exposes WebView2 events. |
+| 4 | Changed by design | Local development is supported. Loopback, private, link-local, Tailscale (100.64.0.0/10 and fd7a:115c:a1e0::/48), `localhost`, `*.localhost`, `*.local`, and single-label hosts are never blocked. Scheme-less input to these hosts defaults to http, and plain http to them does not log a warning. All other hosts default to https, including `*.ts.net`. Explicit `http://` is always honored and logged as a warning for public hosts. |
+| 7 | Accepted, documented | TLS: WebView2 defaults apply, which block invalid certificates with an interstitial the user can override per visit. The app sets no flag that ignores certificate errors. Popups: `target=_blank` links and `window.open` load in the current window through the validated `navigate` command, so no uncontrolled window opens through those paths. Other new-window paths (form targets, scripts that bypass the override) use WebView2 defaults. Downloads use WebView2 defaults. |
+
+Known limits of the v0.0.5 changes:
+
+- Popup containment applies to the top frame only. Links and `window.open` inside iframes use WebView2 defaults.
+- A single-label name such as `devbox` defaults to http. A DNS search suffix could resolve it to a public host. This is an accepted tradeoff for local development.
+- Browser-only IP shorthand such as `127.1` is not recognized as local and defaults to https.
+- Toolbar restoration is rate-limited to 100 repairs per second so a hostile page cannot force a loop.
+
+## Remediation status (v0.0.6)
+
+The toolbar is now a native Win32 window outside the page (Windows only). Finding 2 is resolved: pages cannot draw over, hide, or script it.
+
+| # | Status | Notes |
+|---|--------|-------|
+| 1 | Reduced | The page-visible bridge accepts only `navigate` (popup containment, rate limited) and `report`. Back, forward, refresh, and cache bust are native and not reachable from a page. |
+| 2 | Resolved | The address box shows `location.href` sent by the token-gated reporter. The window title uses the real host. |
+
+Known limits of the v0.0.6 changes:
+
+- The command token is captured with `postMessage`, `JSON.stringify`, and related functions at document start. This holds only if `chrome.webview` exists then. It has not been verified on a live run because Defender blocked the test build.
+- Reports are ordered by a page timestamp, and stale ones are dropped. A page can only affect its own display this way.
+- The address box shows the real URL again when it loses focus after a redirect. While the user is typing, the box may show their text.
+- Non-Windows builds exit with an error. TLS, iframe popups, and downloads still use WebView2 defaults.

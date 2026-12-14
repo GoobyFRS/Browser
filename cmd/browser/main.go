@@ -8,12 +8,10 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
-
-	"github.com/crgimenes/glaze"
 )
 
 const (
-	initialURL     = "https://example.com"
+	initialURL     = "https://testufo.com"
 	debugEnvName   = "GOOBS_DEBUG"
 	commandBinding = "goobs_command"
 	tokenByteCount = 16
@@ -25,38 +23,6 @@ func main() {
 		logger.Error("browser stopped", "error", err)
 		os.Exit(1)
 	}
-}
-
-// run builds the window, wires the toolbar, and blocks until it closes.
-func run(logger *slog.Logger) error {
-	window, err := glaze.New(os.Getenv(debugEnvName) == "1")
-	if err != nil {
-		return fmt.Errorf("create window: %w", err)
-	}
-	defer window.Destroy()
-
-	token, err := newCommandToken()
-	if err != nil {
-		return err
-	}
-	script, err := buildToolbarScript(token)
-	if err != nil {
-		return fmt.Errorf("build toolbar: %w", err)
-	}
-
-	window.SetTitle("Goobs Browser")
-	window.SetSize(1280, 800, glaze.HintNone)
-	window.Init(script)
-
-	handler := newCommandHandler(window, token, logger)
-	if err := window.Bind(commandBinding, handler.handle); err != nil {
-		return fmt.Errorf("bind %s: %w", commandBinding, err)
-	}
-
-	window.Navigate(initialURL)
-	window.Run()
-
-	return nil
 }
 
 // newCommandToken returns a random per-run secret shared only with the
