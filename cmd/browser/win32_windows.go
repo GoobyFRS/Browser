@@ -18,6 +18,7 @@ const (
 	bsOwnerDraw        = 0x0000000B
 	esAutoHScroll      = 0x00000080
 	ssCenterImage      = 0x00000200
+	ssCenter           = 0x00000001
 	ssEndEllipsis      = 0x00004000
 	cwUseDefault       = 0x80000000
 	swShow             = 5
